@@ -2,7 +2,7 @@
 {:deps    {io.github.tuh8888/datascript-mops          {:git/sha "51520de"
                                                        :git/tag "v0.0.1"
                                                        #_#_:local/root "../datascript-mops"}
-           io.github.harrison-p-l/fibonacci-heap-clj {:git/sha "11a2043b011d0b344f45ca8e2e3d994231b34536"
+           io.github.harrison-p-l/fibonacci-heap-clj {:git/sha "164f85257f7aea811cc4ba855fadda2831a0db03"
                                                        #_#_:local/root "../fibonacci-heap-clj"}
            org.clojure/clojure                       {:mvn/version "1.11.0"}
            org.clojure/data.priority-map             {:mvn/version "1.1.0"}}
