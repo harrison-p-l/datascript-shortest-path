@@ -2,7 +2,7 @@
 
 A library for computing shortest path over datascript databases. In order to account for weighted edges  graphs must be defined using [[https://github.com/tuh8888/datascript-mops][datascript-mops]].
 
-This library also includes a pure clojure implementation of [[https://github.com/w01fe/fibonacci-heap][w01fe/fibonacci-heap]] with comparable performance.
+Dijkstra's algorithm uses the pure Clojure Fibonacci heap from [[https://github.com/harrison-p-l/fibonacci-heap-clj][fibonacci-heap-clj]], which used to live in this repository.
 
 * Usage
 

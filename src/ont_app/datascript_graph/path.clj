@@ -3,7 +3,7 @@
    [clojure.data.priority-map :as pm]
    [mops.datascript-mops      :as dm]
    [tuh8888.clojure-utils     :refer [cond-pred->]]
-   [ont-app.datascript-graph.fibonacci-heap :as fh]
+   [fibonacci-heap.core       :as fh]
    [ont-app.igraph.core       :as igraph]))
 
 (defn edges
