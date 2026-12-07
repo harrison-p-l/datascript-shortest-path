@@ -1,14 +1,189 @@
 #+title: datascript-shortest-path
 
-A library for computing shortest path over datascript databases. In order to account for weighted edges, each edge is its own entity; =ont-app.datascript-graph.edges= builds such graphs on top of [[https://github.com/ont-app/datascript-graph][ont-app/datascript-graph]].
+A Clojure library for computing shortest paths over [[https://github.com/tonsky/datascript][Datascript]] databases. Graphs are built with the bundled =ont-app.datascript-graph.edges= namespace on top of [[https://github.com/ont-app/datascript-graph][ont-app/datascript-graph]]. It stores every edge as its own entity, so edges can carry attributes such as a weight.
 
-Dijkstra's algorithm uses the pure Clojure Fibonacci heap from [[https://github.com/harrison-p-l/fibonacci-heap-clj][fibonacci-heap-clj]], which used to live in this repository.
+Four algorithms are provided:
+
+- *Dijkstra* (the default), backed by the pure Clojure Fibonacci heap from [[https://github.com/harrison-p-l/fibonacci-heap-clj][fibonacci-heap-clj]], which used to live in this repository. Edge weights must be non-negative.
+- *Bellman-Ford*, which allows negative edge weights and throws on a negative weight cycle.
+- *Johnson's algorithm*, for shortest paths between all pairs of nodes.
+- *Breadth-first search*, for unweighted graphs. It works on any graph, including a plain Datascript db that doesn't use =ont-app.datascript-graph.edges=.
+
+* Installation
+
+The library is not on Clojars yet (see [[*Releasing][Releasing]]), so install it as a git dependency with the [[https://clojure.org/guides/install_clojure][Clojure CLI]] (version 1.10.3.933 or later, which infers the GitHub URL from an =io.github= library name). Add it to the =:deps= map of your =deps.edn=:
+
+#+begin_src clojure
+{:deps {io.github.harrison-p-l/datascript-shortest-path
+        {:git/sha "ced1819c178dc4522fd301b3182a58475487a62c"}}}
+#+end_src
+
+Use the full 40 character sha: tools.deps rejects a short sha that has no =:git/tag= next to it ("Library ... has prefix sha, use full sha or add tag"). To track a newer commit, replace the sha with the output of:
+
+#+begin_src sh
+git ls-remote https://github.com/harrison-p-l/datascript-shortest-path refs/heads/main
+#+end_src
+
+Then check that everything resolves:
+
+#+begin_src sh
+clojure -P
+#+end_src
+
+** Transitive dependencies
+
+You do not need to list any of these yourself. The Clojure CLI reads this library's =deps.edn= and resolves them automatically:
+
+| Dependency                                  | Source        | Used for                           |
+|---------------------------------------------+---------------+------------------------------------|
+| =io.github.harrison-p-l/fibonacci-heap-clj= | Clojars       | priority queue for Dijkstra        |
+| =datascript/datascript=                     | Clojars       | the database                       |
+| =ont-app/datascript-graph=, =ont-app/igraph= | Clojars       | the graph protocol over Datascript |
+| =org.clojure/data.priority-map=             | Maven Central | alternative priority queue         |
+
+Clojars and Maven Central are the Clojure CLI's default repositories, so no extra configuration is needed. The library itself is fetched with your local =git=, so the machine also needs access to =github.com=.
+
+** Leiningen
+
+Leiningen cannot read git dependencies. Use the Clojure CLI, or wait for the Clojars release.
 
 * Usage
 
-** Unweighted graphs (plain datascript)
+** Concepts
 
-Call =shortest-path= without a =dist-fn= to use breadth-first search. =successor-fn= returns the neighbors of a node, and each path is a vector of nodes from the source. =ref-successors= builds a =successor-fn= that follows ref attributes in a plain datascript db:
+The weighted algorithms take the same three inputs (see [[*Unweighted graphs with breadth-first search][below]] for unweighted graphs):
+
+- =g=, a graph made with =ont-app.datascript-graph.edges/make-graph= and =add-edges=. Nodes are identified by keyword ids (=:a=, =:b=, ...). Each edge is an entity with =:ont-app.datascript-graph.edges/from= and =:ont-app.datascript-graph.edges/to= refs and whatever attributes you give it, such as =:weight=.
+- =successor-fn=, a function =(fn [g node-id] ...)= that returns the edges leaving =node-id= as maps with these keys:
+  - =:from= and =:to=, the node ids at each end,
+  - =:e=, the edge's entity id,
+  - =:id=, the edge's =:ont-app.datascript-graph.core/id= (used by Johnson's algorithm to re-weight the edge).
+
+  Returning only some edges is how you restrict the search, for example to the cheapest of several parallel edges.
+- =dist-fn=, a function =(fn [g edge-path] ...)= that returns the length of a path given as a vector of edge entity ids. It is called with =nil= for a node that has not been reached yet, and must then return a number larger than any real distance (for example =Integer/MAX_VALUE=).
+
+The result is a map from each reachable node id to the path that reaches it from the source, as a vector of edge entity ids. The source maps to =[]=.
+
+** A complete example
+
+#+begin_src clojure
+(ns example
+  (:require
+   [datascript.core                :as d]
+   [ont-app.datascript-graph.core  :as dsg]
+   [ont-app.datascript-graph.edges :as edges]
+   [ont-app.datascript-graph.path  :as path]))
+
+;; A weighted, directed graph: a -> b (2), a -> c (1), c -> b (1), b -> d (3).
+;; Each [node :to {target attrs}] entry adds one edge with those attributes.
+(def g
+  (-> (edges/make-graph {:weight {:db/type :db.type/integer}})
+      (edges/add-edges [:a :to {:b {:weight 2}
+                                :c {:weight 1}}])
+      (edges/add-edges [:c :to {:b {:weight 1}}])
+      (edges/add-edges [:b :to {:d {:weight 3}}])))
+
+(defn successors
+  "Every edge leaving `node`."
+  [g node]
+  (edges/query g
+               '{:find  [?from-id ?to-id ?edge ?id]
+                 :keys  [from to e id]
+                 :in    [?from]
+                 :where [[?edge ::edges/from ?from]
+                         [?edge ::edges/to ?to]
+                         [?edge ::dsg/id ?id]
+                         [?from ::dsg/id ?from-id]
+                         [?to ::dsg/id ?to-id]]}
+               [::dsg/id node]))
+
+(defn distance
+  "Sum of the :weight of the edges in `edge-path`. nil means not reached yet."
+  [g edge-path]
+  (if (nil? edge-path)
+    Integer/MAX_VALUE
+    (->> edge-path
+         (d/pull-many (:db g) [:weight])
+         (map :weight)
+         (reduce + 0))))
+
+(defn node-path
+  "Turns a path of edge entity ids into the node ids it visits."
+  [g source edge-path]
+  (->> edge-path
+       (d/pull-many (:db g) [{::edges/to [::dsg/id]}])
+       (map (comp ::dsg/id ::edges/to))
+       (cons source)
+       vec))
+
+;; Dijkstra from :a
+(def paths (path/shortest-path g :a successors distance))
+
+(update-vals paths (juxt (partial distance g) (partial node-path g :a)))
+;; :a -> :c -> :b also costs 2. A path is only replaced by a strictly shorter
+;; one, so the first path found wins ties.
+;; => {:a [0 [:a]]
+;;     :c [1 [:a :c]]
+;;     :b [2 [:a :b]]
+;;     :d [5 [:a :b :d]]}
+#+end_src
+
+Nodes that cannot be reached from the source are left out of the result:
+
+#+begin_src clojure
+(path/shortest-path g :d successors distance)
+;; => {:d []}
+#+end_src
+
+** Bellman-Ford and negative weights
+
+Pass =:alg ::path/bellman-ford= (the keyword =:ont-app.datascript-graph.path/bellman-ford=) to use Bellman-Ford, which handles negative edge weights. =:detect-neg? true= also selects Bellman-Ford. It throws an =ex-info= with the message ="Negative weight cycle"= when the graph has a negative cycle reachable from the source.
+
+#+begin_src clojure
+(def g-neg
+  (-> (edges/make-graph {:weight {:db/type :db.type/integer}})
+      (edges/add-edges [:a :to {:b {:weight 4}
+                                :c {:weight 2}}])
+      (edges/add-edges [:c :to {:b {:weight -1}}])))
+
+(-> (path/shortest-path g-neg :a successors distance :alg ::path/bellman-ford)
+    (update-vals (partial distance g-neg)))
+;; => {:a 0, :c 2, :b 1}
+
+(def g-cycle
+  (edges/add-edges g-neg [:b :to {:a {:weight -2}}]))
+
+(try
+  (path/shortest-path g-cycle :a successors distance :detect-neg? true)
+  (catch clojure.lang.ExceptionInfo e
+    (ex-message e)))
+;; => "Negative weight cycle"
+#+end_src
+
+Dijkstra does not check for negative weights, so use Bellman-Ford or Johnson whenever a weight can be negative.
+
+** All pairs with Johnson's algorithm
+
+=johnson-all-pairs-shortest-paths= takes the name of the weight attribute as a fourth argument, which it uses to re-weight the edges. It returns a map from each source node to the same kind of map that =shortest-path= returns:
+
+#+begin_src clojure
+(def all-paths
+  (path/johnson-all-pairs-shortest-paths g successors distance :weight))
+
+(-> all-paths :c :d (->> (node-path g :c)))
+;; => [:c :b :d]
+
+(keys (all-paths :d))
+;; => (:d)
+#+end_src
+
+The paths are vectors of edge entity ids in the original graph, so measure them with =(distance g path)=, as above.
+
+** Unweighted graphs with breadth-first search
+
+Call =shortest-path= without a =dist-fn= to use breadth-first search. Here =successor-fn= is =(fn [g node] ...)= returning the nodes =node= has edges to, and each path is a vector of nodes from the source to the target, both included. Edges don't need to be entities, so =g= can be a plain Datascript db, or any other value.
+
+=ref-successors= builds such a =successor-fn= that follows one or more ref attributes in a plain Datascript db. Nodes are entity ids:
 
 #+begin_src clojure
 (require '[datascript.core :as d]
@@ -21,15 +196,39 @@ Call =shortest-path= without a =dist-fn= to use breadth-first search. =successor
              [{:name "a" :to [{:name "b"} {:name "c"}]}
               {:name "b" :to [{:name "d"}]}]))
 
-(path/shortest-path db (d/entid db [:name "a"]) (path/ref-successors :to))
-;; => {a-eid [a-eid], b-eid [a-eid b-eid], c-eid [a-eid c-eid], d-eid [a-eid b-eid d-eid]}
+(-> (path/shortest-path db (d/entid db [:name "a"]) (path/ref-successors :to))
+    (get (d/entid db [:name "d"]))
+    (->> (mapv #(:name (d/entity db %)))))
+;; => ["a" "b" "d"]
 #+end_src
 
-Any other graph works too, as long as =successor-fn= returns neighbor nodes, e.g. =(path/shortest-path {:a [:b]} :a (fn [g n] (get g n)))=.
+Any graph works as long as =successor-fn= returns neighbor nodes:
 
-** Weighted graphs
+#+begin_src clojure
+(path/shortest-path {:a [:b :c] :b [:d]} :a (fn [g n] (get g n)))
+;; => {:a [:a], :b [:a :b], :c [:a :c], :d [:a :b :d]}
+#+end_src
 
-Pass a =dist-fn= to use Dijkstra (default) or Bellman-Ford (=:alg ::path/bellman-ford=). See the tests for examples built with =ont-app.datascript-graph.edges=.
+** API summary
+
+| Function                                                        | Returns                                    |
+|-----------------------------------------------------------------+--------------------------------------------|
+| =(shortest-path g source successor-fn dist-fn & {:keys [alg detect-neg?]})= | ={node-id [edge-eid ...]}= from =source= |
+| =(johnson-all-pairs-shortest-paths g successor-fn dist-fn weight-attr)= | ={source {node-id [edge-eid ...]}}=     |
+| =(shortest-path g source successor-fn)=, =(breadth-first-shortest-path g source successor-fn)= | ={node [source ... node]}= (unweighted) |
+| =(ref-successors & ref-attrs)= | a =successor-fn= for a plain Datascript db |
+
+=alg= is =::path/dijkstra= (default) or =::path/bellman-ford=. All functions live in =ont-app.datascript-graph.path=.
+
+* Development
+
+Run the tests with:
+
+#+begin_src sh
+clojure -M:dev -m cognitect.test-runner
+#+end_src
+
+To work on fibonacci-heap-clj at the same time, clone it next to this repository and swap the commented-out =:local/root= entry in =deps.edn= for the Maven coordinate.
 
 * Releasing
 
