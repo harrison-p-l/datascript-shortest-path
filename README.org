@@ -11,17 +11,14 @@ Four algorithms are provided:
 
 * Installation
 
-The library is not on Clojars yet (see [[*Releasing][Releasing]]), so install it as a git dependency with the [[https://clojure.org/guides/install_clojure][Clojure CLI]] (version 1.10.3.933 or later, which infers the GitHub URL from an =io.github= library name). Add it to the =:deps= map of your =deps.edn=:
+The library is on [[https://clojars.org/io.github.harrison-p-l/datascript-shortest-path][Clojars]]. The latest release is =0.1.0=.
+
+** Clojure CLI (deps.edn)
+
+Add it to the =:deps= map of your =deps.edn=:
 
 #+begin_src clojure
-{:deps {io.github.harrison-p-l/datascript-shortest-path
-        {:git/sha "ced1819c178dc4522fd301b3182a58475487a62c"}}}
-#+end_src
-
-Use the full 40 character sha: tools.deps rejects a short sha that has no =:git/tag= next to it ("Library ... has prefix sha, use full sha or add tag"). To track a newer commit, replace the sha with the output of:
-
-#+begin_src sh
-git ls-remote https://github.com/harrison-p-l/datascript-shortest-path refs/heads/main
+{:deps {io.github.harrison-p-l/datascript-shortest-path {:mvn/version "0.1.0"}}}
 #+end_src
 
 Then check that everything resolves:
@@ -30,9 +27,23 @@ Then check that everything resolves:
 clojure -P
 #+end_src
 
+** Leiningen (project.clj)
+
+Add it to =:dependencies= in your =project.clj=:
+
+#+begin_src clojure
+[io.github.harrison-p-l/datascript-shortest-path "0.1.0"]
+#+end_src
+
+Then check that everything resolves:
+
+#+begin_src sh
+lein deps
+#+end_src
+
 ** Transitive dependencies
 
-You do not need to list any of these yourself. The Clojure CLI reads this library's =deps.edn= and resolves them automatically:
+You do not need to list any of these yourself. They are in the library's pom and resolve automatically:
 
 | Dependency                                  | Source        | Used for                           |
 |---------------------------------------------+---------------+------------------------------------|
@@ -41,11 +52,22 @@ You do not need to list any of these yourself. The Clojure CLI reads this librar
 | =ont-app/datascript-graph=, =ont-app/igraph= | Clojars       | the graph protocol over Datascript |
 | =org.clojure/data.priority-map=             | Maven Central | alternative priority queue         |
 
-Clojars and Maven Central are the Clojure CLI's default repositories, so no extra configuration is needed. The library itself is fetched with your local =git=, so the machine also needs access to =github.com=.
+Clojars and Maven Central are the default repositories for both the Clojure CLI and Leiningen, so no extra configuration is needed.
 
-** Leiningen
+** Unreleased changes
 
-Leiningen cannot read git dependencies. Use the Clojure CLI, or wait for the Clojars release.
+To try a commit from =main= before it is released, use a git dependency with the full 40 character sha (tools.deps rejects a short sha without a =:git/tag=):
+
+#+begin_src sh
+git ls-remote https://github.com/harrison-p-l/datascript-shortest-path refs/heads/main
+#+end_src
+
+#+begin_src clojure
+{:deps {io.github.harrison-p-l/datascript-shortest-path
+        {:git/sha "c137852456d78b4788b844c9d33822a5718c6741"}}}
+#+end_src
+
+Replace the sha with the one =git ls-remote= prints. Git dependencies need the Clojure CLI; Leiningen cannot read them.
 
 * Usage
 
