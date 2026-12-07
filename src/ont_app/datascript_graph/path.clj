@@ -1,6 +1,7 @@
 (ns ont-app.datascript-graph.path
   (:require
    [clojure.data.priority-map :as pm]
+   [datascript.core           :as d]
    [fibonacci-heap.core       :as fh]
    [ont-app.datascript-graph.edges :as edges]
    [ont-app.igraph.core       :as igraph]))
@@ -83,22 +84,63 @@
                                     paths)))
                      paths)))))
 
+(defn breadth-first-shortest-path
+  "Shortest paths from `source` in an unweighted graph, by breadth-first search.
+
+  `(successor-fn g node)` returns the nodes `node` has edges to. Returns a map
+  from every node reachable from `source` to a vector of the nodes on a path
+  with the fewest edges, from `source` to that node inclusive."
+  [g source successor-fn]
+  (loop [paths    {source [source]}
+         frontier (conj clojure.lang.PersistentQueue/EMPTY source)]
+    (if (empty? frontier)
+      paths
+      (let [node (peek frontier)
+            new  (->> (successor-fn g node)
+                      (remove #(contains? paths %))
+                      distinct)]
+        (recur (reduce (fn [paths n] (assoc paths n (conj (paths node) n)))
+                       paths
+                       new)
+               (into (pop frontier) new))))))
+
+(defn ref-successors
+  "Returns a `successor-fn` for `breadth-first-shortest-path` over a plain
+  datascript db: the successors of a node are the entity ids it points to
+  through the ref attribute(s) `attrs`. Nodes are entity ids (pass `source`
+  as an entity id too, e.g. `(d/entid db [:name \"a\"])`)."
+  [& attrs]
+  (fn [db node]
+    (for [attr  attrs
+          datom (d/datoms db :eavt node attr)]
+      (:v datom))))
+
 (defn shortest-path
-  [g
-   source
-   successor-fn
-   dist-fn
-   &
-   {:keys [alg detect-neg?]
-    :or   {alg ::dijkstra}}]
-  (let [dist-fn      (partial dist-fn g)
-        successor-fn (partial successor-fn g)
-        paths        {source []}
-        f            (if (or detect-neg? (= alg ::bellman-ford))
-                       bellman-ford-shortest-path
-                       dijkstra-shortest-path)]
-    (-> g
-        (f paths successor-fn dist-fn))))
+  "Shortest paths from `source`.
+
+  With `dist-fn`, the graph is weighted: see `dijkstra-shortest-path` and
+  `bellman-ford-shortest-path` (`:alg ::bellman-ford` or `:detect-neg? true`).
+
+  Without `dist-fn`, the graph is unweighted and `breadth-first-shortest-path`
+  is used: `(successor-fn g node)` returns neighbor nodes, and each path is a
+  vector of nodes from `source`."
+  ([g source successor-fn]
+   (breadth-first-shortest-path g source successor-fn))
+  ([g
+    source
+    successor-fn
+    dist-fn
+    &
+    {:keys [alg detect-neg?]
+     :or   {alg ::dijkstra}}]
+   (let [dist-fn      (partial dist-fn g)
+         successor-fn (partial successor-fn g)
+         paths        {source []}
+         f            (if (or detect-neg? (= alg ::bellman-ford))
+                        bellman-ford-shortest-path
+                        dijkstra-shortest-path)]
+     (-> g
+         (f paths successor-fn dist-fn)))))
 
 (defn johnson-all-pairs-shortest-paths
   "Finds the shortest paths between all pairs of nodes using Johnson's algorithm."

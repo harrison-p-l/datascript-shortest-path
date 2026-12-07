@@ -2,11 +2,12 @@
 
 A Clojure library for computing shortest paths over [[https://github.com/tonsky/datascript][Datascript]] databases. Graphs are built with the bundled =ont-app.datascript-graph.edges= namespace on top of [[https://github.com/ont-app/datascript-graph][ont-app/datascript-graph]]. It stores every edge as its own entity, so edges can carry attributes such as a weight.
 
-Three algorithms are provided:
+Four algorithms are provided:
 
 - *Dijkstra* (the default), backed by the pure Clojure Fibonacci heap from [[https://github.com/harrison-p-l/fibonacci-heap-clj][fibonacci-heap-clj]], which used to live in this repository. Edge weights must be non-negative.
 - *Bellman-Ford*, which allows negative edge weights and throws on a negative weight cycle.
 - *Johnson's algorithm*, for shortest paths between all pairs of nodes.
+- *Breadth-first search*, for unweighted graphs. It works on any graph, including a plain Datascript db that doesn't use =ont-app.datascript-graph.edges=.
 
 * Installation
 
@@ -50,7 +51,7 @@ Leiningen cannot read git dependencies. Use the Clojure CLI, or wait for the Clo
 
 ** Concepts
 
-All three functions take the same three inputs:
+The weighted algorithms take the same three inputs (see [[*Unweighted graphs with breadth-first search][below]] for unweighted graphs):
 
 - =g=, a graph made with =ont-app.datascript-graph.edges/make-graph= and =add-edges=. Nodes are identified by keyword ids (=:a=, =:b=, ...). Each edge is an entity with =:ont-app.datascript-graph.edges/from= and =:ont-app.datascript-graph.edges/to= refs and whatever attributes you give it, such as =:weight=.
 - =successor-fn=, a function =(fn [g node-id] ...)= that returns the edges leaving =node-id= as maps with these keys:
@@ -178,12 +179,44 @@ Dijkstra does not check for negative weights, so use Bellman-Ford or Johnson whe
 
 The paths are vectors of edge entity ids in the original graph, so measure them with =(distance g path)=, as above.
 
+** Unweighted graphs with breadth-first search
+
+Call =shortest-path= without a =dist-fn= to use breadth-first search. Here =successor-fn= is =(fn [g node] ...)= returning the nodes =node= has edges to, and each path is a vector of nodes from the source to the target, both included. Edges don't need to be entities, so =g= can be a plain Datascript db, or any other value.
+
+=ref-successors= builds such a =successor-fn= that follows one or more ref attributes in a plain Datascript db. Nodes are entity ids:
+
+#+begin_src clojure
+(require '[datascript.core :as d]
+         '[ont-app.datascript-graph.path :as path])
+
+(def db
+  (d/db-with (d/empty-db {:name {:db/unique :db.unique/identity}
+                          :to   {:db/valueType   :db.type/ref
+                                 :db/cardinality :db.cardinality/many}})
+             [{:name "a" :to [{:name "b"} {:name "c"}]}
+              {:name "b" :to [{:name "d"}]}]))
+
+(-> (path/shortest-path db (d/entid db [:name "a"]) (path/ref-successors :to))
+    (get (d/entid db [:name "d"]))
+    (->> (mapv #(:name (d/entity db %)))))
+;; => ["a" "b" "d"]
+#+end_src
+
+Any graph works as long as =successor-fn= returns neighbor nodes:
+
+#+begin_src clojure
+(path/shortest-path {:a [:b :c] :b [:d]} :a (fn [g n] (get g n)))
+;; => {:a [:a], :b [:a :b], :c [:a :c], :d [:a :b :d]}
+#+end_src
+
 ** API summary
 
 | Function                                                        | Returns                                    |
 |-----------------------------------------------------------------+--------------------------------------------|
 | =(shortest-path g source successor-fn dist-fn & {:keys [alg detect-neg?]})= | ={node-id [edge-eid ...]}= from =source= |
 | =(johnson-all-pairs-shortest-paths g successor-fn dist-fn weight-attr)= | ={source {node-id [edge-eid ...]}}=     |
+| =(shortest-path g source successor-fn)=, =(breadth-first-shortest-path g source successor-fn)= | ={node [source ... node]}= (unweighted) |
+| =(ref-successors & ref-attrs)= | a =successor-fn= for a plain Datascript db |
 
 =alg= is =::path/dijkstra= (default) or =::path/bellman-ford=. All functions live in =ont-app.datascript-graph.path=.
 
