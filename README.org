@@ -1,6 +1,6 @@
 #+title: datascript-shortest-path
 
-A Clojure library for computing shortest paths over [[https://github.com/tonsky/datascript][Datascript]] databases. Graphs are built with [[https://github.com/tuh8888/datascript-mops][datascript-mops]], which stores every edge as its own entity so that edges can carry attributes such as a weight.
+A Clojure library for computing shortest paths over [[https://github.com/tonsky/datascript][Datascript]] databases. Graphs are built with the bundled =ont-app.datascript-graph.edges= namespace on top of [[https://github.com/ont-app/datascript-graph][ont-app/datascript-graph]]. It stores every edge as its own entity, so edges can carry attributes such as a weight.
 
 Three algorithms are provided:
 
@@ -10,11 +10,11 @@ Three algorithms are provided:
 
 * Installation
 
-The library is not on Clojars yet, so install it as a git dependency with the [[https://clojure.org/guides/install_clojure][Clojure CLI]] (version 1.10.3.933 or later, which infers the GitHub URL from an =io.github= library name). Add it to the =:deps= map of your =deps.edn=:
+The library is not on Clojars yet (see [[*Releasing][Releasing]]), so install it as a git dependency with the [[https://clojure.org/guides/install_clojure][Clojure CLI]] (version 1.10.3.933 or later, which infers the GitHub URL from an =io.github= library name). Add it to the =:deps= map of your =deps.edn=:
 
 #+begin_src clojure
 {:deps {io.github.harrison-p-l/datascript-shortest-path
-        {:git/sha "f062101ab34012e758c30e326715471c0f2cffd2"}}}
+        {:git/sha "0babf9353ae42e995cece4dd74ee450373e5ec14"}}}
 #+end_src
 
 Use the full 40 character sha: tools.deps rejects a short sha that has no =:git/tag= next to it ("Library ... has prefix sha, use full sha or add tag"). To track a newer commit, replace the sha with the output of:
@@ -33,16 +33,14 @@ clojure -P
 
 You do not need to list any of these yourself. The Clojure CLI reads this library's =deps.edn= and resolves them automatically:
 
-| Dependency                                  | Source             | Used for                          |
-|---------------------------------------------+--------------------+-----------------------------------|
-| =io.github.harrison-p-l/fibonacci-heap-clj= | git (GitHub)       | priority queue for Dijkstra       |
-| =io.github.tuh8888/datascript-mops=         | git (GitHub)       | building and querying graphs      |
-| =io.github.tuh8888/clojure-utils=           | git (GitHub)       | small helpers                     |
-| =datascript/datascript=                     | Clojars            | the database                      |
-| =ont-app/datascript-graph=, =ont-app/igraph= | Clojars            | the graph protocol over Datascript |
-| =org.clojure/data.priority-map=             | Maven Central      | alternative priority queue        |
+| Dependency                                  | Source        | Used for                           |
+|---------------------------------------------+---------------+------------------------------------|
+| =io.github.harrison-p-l/fibonacci-heap-clj= | Clojars       | priority queue for Dijkstra        |
+| =datascript/datascript=                     | Clojars       | the database                       |
+| =ont-app/datascript-graph=, =ont-app/igraph= | Clojars       | the graph protocol over Datascript |
+| =org.clojure/data.priority-map=             | Maven Central | alternative priority queue         |
 
-The Clojure CLI fetches git dependencies with your local =git=, so the machine needs network access to =github.com= as well as to Maven Central and Clojars.
+Clojars and Maven Central are the Clojure CLI's default repositories, so no extra configuration is needed. The library itself is fetched with your local =git=, so the machine also needs access to =github.com=.
 
 ** Leiningen
 
@@ -54,7 +52,7 @@ Leiningen cannot read git dependencies. Use the Clojure CLI, or wait for the Clo
 
 All three functions take the same three inputs:
 
-- =g=, a datascript-mops graph, made with =mops.datascript-mops/make-mop-graph= and =add-mop=. Nodes are identified by keyword ids (=:a=, =:b=, ...). Each edge is an entity with =:mops.datascript-mops/from= and =:mops.datascript-mops/to= refs and whatever attributes you give it, such as =:weight=.
+- =g=, a graph made with =ont-app.datascript-graph.edges/make-graph= and =add-edges=. Nodes are identified by keyword ids (=:a=, =:b=, ...). Each edge is an entity with =:ont-app.datascript-graph.edges/from= and =:ont-app.datascript-graph.edges/to= refs and whatever attributes you give it, such as =:weight=.
 - =successor-fn=, a function =(fn [g node-id] ...)= that returns the edges leaving =node-id= as maps with these keys:
   - =:from= and =:to=, the node ids at each end,
   - =:e=, the edge's entity id,
@@ -70,50 +68,50 @@ The result is a map from each reachable node id to the path that reaches it from
 #+begin_src clojure
 (ns example
   (:require
-   [datascript.core               :as d]
-   [mops.datascript-mops          :as dm]
-   [ont-app.datascript-graph.core :as dsg]
-   [ont-app.datascript-graph.path :as path]))
+   [datascript.core                :as d]
+   [ont-app.datascript-graph.core  :as dsg]
+   [ont-app.datascript-graph.edges :as edges]
+   [ont-app.datascript-graph.path  :as path]))
 
 ;; A weighted, directed graph: a -> b (2), a -> c (1), c -> b (1), b -> d (3).
 ;; Each [node :to {target attrs}] entry adds one edge with those attributes.
 (def g
-  (-> (dm/make-mop-graph {:weight {:db/type :db.type/integer}})
-      (dm/add-mop [:a :to {:b {:weight 2}
-                           :c {:weight 1}}])
-      (dm/add-mop [:c :to {:b {:weight 1}}])
-      (dm/add-mop [:b :to {:d {:weight 3}}])))
+  (-> (edges/make-graph {:weight {:db/type :db.type/integer}})
+      (edges/add-edges [:a :to {:b {:weight 2}
+                                :c {:weight 1}}])
+      (edges/add-edges [:c :to {:b {:weight 1}}])
+      (edges/add-edges [:b :to {:d {:weight 3}}])))
 
 (defn successors
   "Every edge leaving `node`."
   [g node]
-  (dm/query g
-            '{:find  [?from-id ?to-id ?edge ?id]
-              :keys  [from to e id]
-              :in    [?from]
-              :where [[?edge ::dm/from ?from]
-                      [?edge ::dm/to ?to]
-                      [?edge ::dsg/id ?id]
-                      [?from ::dsg/id ?from-id]
-                      [?to ::dsg/id ?to-id]]}
-            [::dsg/id node]))
+  (edges/query g
+               '{:find  [?from-id ?to-id ?edge ?id]
+                 :keys  [from to e id]
+                 :in    [?from]
+                 :where [[?edge ::edges/from ?from]
+                         [?edge ::edges/to ?to]
+                         [?edge ::dsg/id ?id]
+                         [?from ::dsg/id ?from-id]
+                         [?to ::dsg/id ?to-id]]}
+               [::dsg/id node]))
 
 (defn distance
-  "Sum of the :weight of the edges in `edges`. nil means not reached yet."
-  [g edges]
-  (if (nil? edges)
+  "Sum of the :weight of the edges in `edge-path`. nil means not reached yet."
+  [g edge-path]
+  (if (nil? edge-path)
     Integer/MAX_VALUE
-    (->> edges
+    (->> edge-path
          (d/pull-many (:db g) [:weight])
          (map :weight)
          (reduce + 0))))
 
 (defn node-path
   "Turns a path of edge entity ids into the node ids it visits."
-  [g source edges]
-  (->> edges
-       (d/pull-many (:db g) [{::dm/to [::dsg/id]}])
-       (map (comp ::dsg/id ::dm/to))
+  [g source edge-path]
+  (->> edge-path
+       (d/pull-many (:db g) [{::edges/to [::dsg/id]}])
+       (map (comp ::dsg/id ::edges/to))
        (cons source)
        vec))
 
@@ -142,17 +140,17 @@ Pass =:alg ::path/bellman-ford= (the keyword =:ont-app.datascript-graph.path/bel
 
 #+begin_src clojure
 (def g-neg
-  (-> (dm/make-mop-graph {:weight {:db/type :db.type/integer}})
-      (dm/add-mop [:a :to {:b {:weight 4}
-                           :c {:weight 2}}])
-      (dm/add-mop [:c :to {:b {:weight -1}}])))
+  (-> (edges/make-graph {:weight {:db/type :db.type/integer}})
+      (edges/add-edges [:a :to {:b {:weight 4}
+                                :c {:weight 2}}])
+      (edges/add-edges [:c :to {:b {:weight -1}}])))
 
 (-> (path/shortest-path g-neg :a successors distance :alg ::path/bellman-ford)
     (update-vals (partial distance g-neg)))
 ;; => {:a 0, :c 2, :b 1}
 
 (def g-cycle
-  (dm/add-mop g-neg [:b :to {:a {:weight -2}}]))
+  (edges/add-edges g-neg [:b :to {:a {:weight -2}}]))
 
 (try
   (path/shortest-path g-cycle :a successors distance :detect-neg? true)
@@ -197,7 +195,13 @@ Run the tests with:
 clojure -M:dev -m cognitect.test-runner
 #+end_src
 
-To work on fibonacci-heap-clj or datascript-mops at the same time, clone them next to this repository and swap the commented-out =:local/root= entries in =deps.edn= for the git coordinates.
+To work on fibonacci-heap-clj at the same time, clone it next to this repository and swap the commented-out =:local/root= entry in =deps.edn= for the Maven coordinate.
+
+* Releasing
+
+Releases go to [[https://clojars.org/io.github.harrison-p-l/datascript-shortest-path][Clojars]]. Pushing a tag such as =v0.1.0= runs the tests, builds the jar and deploys it with the [[file:.github/workflows/release.yml][release workflow]], which reads the =CLOJARS_USERNAME= and =CLOJARS_PASSWORD= (a Clojars deploy token) repository secrets. To build locally, run =clojure -T:build jar :version '"0.1.0"'=.
+
+A jar's pom cannot carry git dependencies, so the build refuses to run while =deps.edn= still has any.
 
 * License
 
