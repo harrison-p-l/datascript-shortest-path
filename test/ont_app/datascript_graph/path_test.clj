@@ -2,7 +2,7 @@
   (:require
    [clojure.test         :refer [deftest is testing]]
    [datascript.core      :as d]
-   [mops.datascript-mops :as dm]
+   [ont-app.datascript-graph.edges :as edges]
    [ont-app.datascript-graph.core :as dsg]
    [ont-app.datascript-graph.path :as sut]))
 
@@ -18,8 +18,8 @@
 (defn edges->node-path
   [g edges]
   (->> edges
-       (d/pull-many (:db g) [{::dm/to [::dsg/id]} :weight])
-       (map #(update % ::dm/to ::dsg/id))))
+       (d/pull-many (:db g) [{::edges/to [::dsg/id]} :weight])
+       (map #(update % ::edges/to ::dsg/id))))
 
 (defn path-info
   [g source path]
@@ -27,7 +27,7 @@
       (cond-> (not (string? path)) (assoc :dist  (calc-edge-dist g path)
                                           :nodes (->> path
                                                       (edges->node-path g)
-                                                      (map ::dm/to)
+                                                      (map ::edges/to)
                                                       (cons source)
                                                       vec)))))
 
@@ -36,19 +36,19 @@
   (let [min-weight (fn [db a b]
                      (d/q '{:find  [(min ?dist) .]
                             :in    [?ma ?mb $ %]
-                            :where [[?medge ::dm/from ?ma]
-                                    [?medge ::dm/to ?mb]
+                            :where [[?medge ::edges/from ?ma]
+                                    [?medge ::edges/to ?mb]
                                     [?medge :weight ?dist]]}
                           a
                           b
                           db
-                          dm/graph-rules))]
-    (dm/query g
+                          edges/rules))]
+    (edges/query g
               '{:find  [?from-id ?to-id ?edge ?id]
                 :keys  [from to e id]
                 :in    [?from min-weight]
-                :where [[?edge ::dm/from ?from]
-                        [?edge ::dm/to ?to]
+                :where [[?edge ::edges/from ?from]
+                        [?edge ::edges/to ?to]
                         [(min-weight $ ?from ?to) ?mdist]
                         [?edge :weight ?mdist]
                         [?edge ::dsg/id ?id]
@@ -59,15 +59,15 @@
 
 (deftest dijkstra-shortest-path-test
   (let [g (-> {:weight {:db/type :db.type/integer}}
-              dm/make-mop-graph
-              (dm/add-mop [:a
+              edges/make-graph
+              (edges/add-edges [:a
                            :to
                            {:b {:weight 2}}
                            :to
                            {:b {:weight 1}
                             :c {:weight 1}
                             :d {:weight 1}}])
-              (dm/add-mop [:b
+              (edges/add-edges [:b
                            :to
                            {:e {:weight 2}}]))]
     (let [source :a]
@@ -91,8 +91,8 @@
                  (sut/shortest-path source min-weight-successors calc-edge-dist)
                  (update-vals (partial path-info g source)))))))
   ;; From https://brilliant.org/wiki/dijkstras-short-path-finder/#examples
-  (let [g (-> (reduce dm/add-mop
-                      (dm/make-mop-graph {:weight {:db/type :db.type/integer}})
+  (let [g (-> (reduce edges/add-edges
+                      (edges/make-graph {:weight {:db/type :db.type/integer}})
                       [[:a
                         :to
                         {:c {:weight 3}
@@ -151,15 +151,15 @@
 
 (deftest bellman-ford-shortest-path-test
   (let [g (-> {:weight {:db/type :db.type/integer}}
-              dm/make-mop-graph
-              (dm/add-mop [:a
+              edges/make-graph
+              (edges/add-edges [:a
                            :to
                            {:b {:weight 2}}
                            :to
                            {:b {:weight 1}
                             :c {:weight 1}
                             :d {:weight 1}}])
-              (dm/add-mop [:b
+              (edges/add-edges [:b
                            :to
                            {:e {:weight 2}}]))]
     (let [source :a]
@@ -192,19 +192,19 @@
                  (update-vals (partial path-info g source)))))))
   (testing "Detect negative cycles"
    (let [g (-> {:weight {:db/type :db.type/integer}}
-               dm/make-mop-graph
-               (dm/add-mop [:a
+               edges/make-graph
+               (edges/add-edges [:a
                             :to
                             {:b {:weight 2}}
                             :to
                             {:b {:weight 1}
                              :c {:weight 1}
                              :d {:weight 1}}])
-               (dm/add-mop [:b
+               (edges/add-edges [:b
                             :to
                             {:e {:weight 2}
                              :c {:weight -2}}])
-               (dm/add-mop [:c
+               (edges/add-edges [:c
                             :to
                             {:a {:weight -2}}]))]
      (is (= "Negative weight cycle"
@@ -216,8 +216,8 @@
                                     true)
                  (catch clojure.lang.ExceptionInfo e (ex-message e)))))))
   ;; From https://brilliant.org/wiki/dijkstras-short-path-finder/#examples
-  (let [g      (reduce dm/add-mop
-                       (dm/make-mop-graph {:weight {:db/type :db.type/integer}})
+  (let [g      (reduce edges/add-edges
+                       (edges/make-graph {:weight {:db/type :db.type/integer}})
                        [[:a
                          :to
                          {:c {:weight 3}
@@ -280,15 +280,15 @@
 
 (deftest johnson-all-pairs-shortest-path
   (let [g (-> {:weight {:db/type :db.type/integer}}
-              dm/make-mop-graph
-              (dm/add-mop [:a
+              edges/make-graph
+              (edges/add-edges [:a
                            :to
                            {:b {:weight 2}}
                            :to
                            {:b {:weight 1}
                             :c {:weight 1}
                             :d {:weight 1}}])
-              (dm/add-mop [:b
+              (edges/add-edges [:b
                            :to
                            {:e {:weight 2}}]))]
     (is (= {:a {:a {:dist  0
@@ -321,19 +321,19 @@
                     (into {}))))))
   (testing "Detect negative cycles"
    (let [g (-> {:weight {:db/type :db.type/integer}}
-               dm/make-mop-graph
-               (dm/add-mop [:a
+               edges/make-graph
+               (edges/add-edges [:a
                             :to
                             {:b {:weight 2}}
                             :to
                             {:b {:weight 1}
                              :c {:weight 1}
                              :d {:weight 1}}])
-               (dm/add-mop [:b
+               (edges/add-edges [:b
                             :to
                             {:e {:weight 2}
                              :c {:weight -2}}])
-               (dm/add-mop [:c
+               (edges/add-edges [:c
                             :to
                             {:a {:weight -2}}]))]
      (is (= "Negative weight cycle"
@@ -343,8 +343,8 @@
                                                        :weight)
                  (catch clojure.lang.ExceptionInfo e (ex-message e)))))))
   ;; From https://brilliant.org/wiki/dijkstras-short-path-finder/#examples
-  (let [g      (reduce dm/add-mop
-                       (dm/make-mop-graph {:weight {:db/type :db.type/integer}})
+  (let [g      (reduce edges/add-edges
+                       (edges/make-graph {:weight {:db/type :db.type/integer}})
                        [[:a
                          :to
                          {:c {:weight 3}
