@@ -6,6 +6,31 @@ Dijkstra's algorithm uses the pure Clojure Fibonacci heap from [[https://github.
 
 * Usage
 
+** Unweighted graphs (plain datascript)
+
+Call =shortest-path= without a =dist-fn= to use breadth-first search. =successor-fn= returns the neighbors of a node, and each path is a vector of nodes from the source. =ref-successors= builds a =successor-fn= that follows ref attributes in a plain datascript db:
+
+#+begin_src clojure
+(require '[datascript.core :as d]
+         '[ont-app.datascript-graph.path :as path])
+
+(def db
+  (d/db-with (d/empty-db {:name {:db/unique :db.unique/identity}
+                          :to   {:db/valueType   :db.type/ref
+                                 :db/cardinality :db.cardinality/many}})
+             [{:name "a" :to [{:name "b"} {:name "c"}]}
+              {:name "b" :to [{:name "d"}]}]))
+
+(path/shortest-path db (d/entid db [:name "a"]) (path/ref-successors :to))
+;; => {a-eid [a-eid], b-eid [a-eid b-eid], c-eid [a-eid c-eid], d-eid [a-eid b-eid d-eid]}
+#+end_src
+
+Any other graph works too, as long as =successor-fn= returns neighbor nodes, e.g. =(path/shortest-path {:a [:b]} :a (fn [g n] (get g n)))=.
+
+** Weighted graphs
+
+Pass a =dist-fn= to use Dijkstra (default) or Bellman-Ford (=:alg ::path/bellman-ford=). See the tests for examples built with =ont-app.datascript-graph.edges=.
+
 * License
 
 Copyright © 2022 Harrison

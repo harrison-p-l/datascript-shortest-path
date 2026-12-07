@@ -403,3 +403,56 @@
                source
                target
                (->> (path-info g source)))))))
+
+(deftest breadth-first-shortest-path-test
+  (testing "Any successor-fn, e.g. an adjacency map"
+    (let [g {:a [:b :c]
+             :b [:d]
+             :c [:d :e]
+             :d [:f]
+             :e [:f]
+             :f [:a]
+             :x [:a]}]
+      (is (= {:a [:a]
+              :b [:a :b]
+              :c [:a :c]
+              :d [:a :b :d]
+              :e [:a :c :e]
+              :f [:a :b :d :f]}
+             (sut/shortest-path g :a (fn [g node] (get g node)))))
+      (is (= {:f [:f]
+              :a [:f :a]
+              :b [:f :a :b]
+              :c [:f :a :c]
+              :d [:f :a :b :d]
+              :e [:f :a :c :e]}
+             (sut/breadth-first-shortest-path g :f (fn [g node] (get g node)))))))
+  (testing "Plain datascript db with ref attributes"
+    (let [db    (d/db-with (d/empty-db {:name    {:db/unique :db.unique/identity}
+                                        :to      {:db/valueType   :db.type/ref
+                                                  :db/cardinality :db.cardinality/many}
+                                        :also-to {:db/valueType :db.type/ref}})
+                           [{:name "a" :to [{:name "b"} {:name "c"}]}
+                            {:name "b" :to [{:name "d"}]}
+                            {:name "c" :also-to {:name "e"}}
+                            {:name "d" :to [{:name "e"}]}])
+          ->eid #(d/entid db [:name %])
+          names (fn [paths]
+                  (-> paths
+                      (update-keys (comp :name (partial d/entity db)))
+                      (update-vals (partial mapv
+                                            (comp :name (partial d/entity db))))))]
+      (is (= {"a" ["a"]
+              "b" ["a" "b"]
+              "c" ["a" "c"]
+              "d" ["a" "b" "d"]
+              "e" ["a" "b" "d" "e"]}
+             (names (sut/shortest-path db (->eid "a") (sut/ref-successors :to)))))
+      (is (= {"a" ["a"]
+              "b" ["a" "b"]
+              "c" ["a" "c"]
+              "d" ["a" "b" "d"]
+              "e" ["a" "c" "e"]}
+             (names (sut/shortest-path db
+                                       (->eid "a")
+                                       (sut/ref-successors :to :also-to))))))))
