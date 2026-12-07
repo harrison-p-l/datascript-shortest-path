@@ -6,6 +6,12 @@ Dijkstra's algorithm uses the pure Clojure Fibonacci heap from [[https://github.
 
 * Usage
 
+* Releasing
+
+Releases go to [[https://clojars.org/io.github.harrison-p-l/datascript-shortest-path][Clojars]]. Pushing a tag such as =v0.1.0= runs the tests, builds the jar and deploys it with the [[file:.github/workflows/release.yml][release workflow]], which reads the =CLOJARS_USERNAME= and =CLOJARS_PASSWORD= (a Clojars deploy token) repository secrets. To build locally, run =clojure -T:build jar :version '"0.1.0"'=.
+
+A jar's pom cannot carry git dependencies, so the build refuses to run while =deps.edn= still has any.
+
 * License
 
 Copyright © 2022 Harrison
