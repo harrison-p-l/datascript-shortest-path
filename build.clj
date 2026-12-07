@@ -4,10 +4,12 @@
   clojure -T:build test                      ; run the tests
   clojure -T:build jar    :version '\"1.0.0\"' ; write target/*.jar and its pom
   clojure -T:build install :version '\"1.0.0\"' ; install the jar into ~/.m2
-  clojure -T:build deploy :version '\"1.0.0\"' ; push the jar to Clojars
 
-  The version can also come from the VERSION environment variable. deploy reads
-  CLOJARS_USERNAME and CLOJARS_PASSWORD (a Clojars deploy token)."
+  The version can also come from the VERSION environment variable. To deploy a
+  built jar to Clojars (reads CLOJARS_USERNAME and CLOJARS_PASSWORD):
+
+  clojure -X:deploy :artifact '\"target/LIB-VERSION.jar\"' \\
+                    :pom-file '\"target/classes/META-INF/maven/GROUP/LIB/pom.xml\"'"
   (:refer-clojure :exclude [test])
   (:require [clojure.edn :as edn]
             [clojure.tools.build.api :as b]))
@@ -76,12 +78,4 @@
 (defn install "Install the jar into the local Maven repository." [opts]
   (let [opts (jar opts)]
     (b/install opts)
-    opts))
-
-(defn deploy "Deploy the jar to Clojars." [opts]
-  (let [{:keys [jar-file] :as opts} (jar opts)]
-    ((requiring-resolve 'deps-deploy.deps-deploy/deploy)
-     {:installer :remote
-      :artifact  (b/resolve-path jar-file)
-      :pom-file  (b/pom-path (select-keys opts [:lib :class-dir]))})
     opts))
