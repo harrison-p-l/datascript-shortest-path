@@ -1,28 +1,26 @@
 (ns ont-app.datascript-graph.path
   (:require
    [clojure.data.priority-map :as pm]
-   [mops.datascript-mops      :as dm]
-   [tuh8888.clojure-utils     :refer [cond-pred->]]
    [fibonacci-heap.core       :as fh]
+   [ont-app.datascript-graph.edges :as edges]
    [ont-app.igraph.core       :as igraph]))
 
 (defn edges
   [g successor-fn]
   (->> g
-       dm/get-mops
+       edges/nodes
        (mapcat successor-fn)))
 
 (defn maybe-swap
   [update-state-fn path-fn dist-fn detect-neg? paths {:keys [from to e]}]
-  (let [alt-path (-> paths
-                     (path-fn from)
-                     (cond-pred-> (complement nil?) (conj e)))
+  (let [alt-path (some-> paths
+                         (path-fn from)
+                         (conj e))
         alt-dist (dist-fn alt-path)]
-    (cond-pred->
-     paths
-     (comp (partial < alt-dist) dist-fn #(path-fn % to))
-     (-> (cond-> detect-neg? (do (throw (ex-info "Negative weight cycle" {}))))
-         (update-state-fn to alt-path alt-dist)))))
+    (if (< alt-dist (dist-fn (path-fn paths to)))
+      (do (when detect-neg? (throw (ex-info "Negative weight cycle" {})))
+          (update-state-fn paths to alt-path alt-dist))
+      paths)))
 
 (defn dijkstra-shortest-path
   [_ paths successor-fn dist-fn & {:keys [use-priority-map?]}]
@@ -68,7 +66,7 @@
   [g paths successor-fn dist-fn & {:keys [skip-neg-detect?]}]
   (let [E (edges g successor-fn)
         n (-> g
-              dm/get-mops
+              edges/nodes
               count)]
     (-> n
         (cond-> skip-neg-detect? dec)
@@ -105,11 +103,11 @@
 (defn johnson-all-pairs-shortest-paths
   "Finds the shortest paths between all pairs of nodes using Johnson's algorithm."
   [g successor-fn dist-fn w-label]
-  (let [V         (dm/get-mops g)
+  (let [V         (edges/nodes g)
         re-weight (let [g  (->> V
                                 (reduce (fn [m to] (assoc m to {w-label 0})) {})
                                 (vector ::s :to)
-                                (dm/add-mop g))
+                                (edges/add-edges g))
                         bf (shortest-path g
                                           ::s
                                           successor-fn

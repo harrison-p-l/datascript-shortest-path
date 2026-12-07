@@ -14,7 +14,7 @@ The library is not on Clojars yet (see [[*Releasing][Releasing]]), so install it
 
 #+begin_src clojure
 {:deps {io.github.harrison-p-l/datascript-shortest-path
-        {:git/sha "0babf9353ae42e995cece4dd74ee450373e5ec14"}}}
+        {:git/sha "ced1819c178dc4522fd301b3182a58475487a62c"}}}
 #+end_src
 
 Use the full 40 character sha: tools.deps rejects a short sha that has no =:git/tag= next to it ("Library ... has prefix sha, use full sha or add tag"). To track a newer commit, replace the sha with the output of:

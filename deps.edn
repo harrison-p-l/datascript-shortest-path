@@ -1,9 +1,8 @@
 ;;!zprint {:width 1000 :map {:sort? false}}
-{:deps    {io.github.tuh8888/datascript-mops          {:git/sha "51520de"
-                                                       :git/tag "v0.0.1"
-                                                       #_#_:local/root "../datascript-mops"}
+{:deps    {datascript/datascript                     {:mvn/version "1.3.13"}
            io.github.harrison-p-l/fibonacci-heap-clj {:mvn/version "0.1.0"
                                                        #_#_:local/root "../fibonacci-heap-clj"}
+           ont-app/datascript-graph                  {:mvn/version "0.1.1"}
            org.clojure/clojure                       {:mvn/version "1.11.0"}
            org.clojure/data.priority-map             {:mvn/version "1.1.0"}}
  :aliases {:dev   {:extra-deps  {io.github.cognitect-labs/test-runner {:git/sha "48c3c67"
